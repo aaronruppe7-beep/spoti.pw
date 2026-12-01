@@ -62,6 +62,18 @@ static NSString *hiddenKeyFor(UICollectionViewCell *cell) {
 }
 %end
 
+%hook _TtC30Discovery_MediumDensityCardKit9DJMDCView
+- (void)layoutSubviews {
+    %orig;
+    UIView *view = (UIView *)self;
+    if (view.alpha != 0) {
+        view.alpha = 0;
+        view.accessibilityElementsHidden = YES;
+        SGLog(@"home: removed the DJ card");
+    }
+}
+%end
+
 // DJ is gone by default: its card above, and the flags that put the DJ tile, the beta badge and the
 // DJ card on Home. Switching "DJ button" / "DJ beta badge" off in Mod Settings stores an override
 // that wins over this, and so does the All flags page.
@@ -87,5 +99,6 @@ static id djFlagOff(NSString *key) {
     SGRequireClasses(@[
         @"_TtC12Element_List18CollectionViewCell",
         @"_TtC14Home_PillUIKit14PillScrollView",
+        @"_TtC30Discovery_MediumDensityCardKit9DJMDCView",
     ]);
 }

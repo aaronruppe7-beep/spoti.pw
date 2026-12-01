@@ -313,8 +313,8 @@ icons alone and applies straight away too.
    `SGFlagRow`/`SGChoiceRow`/`SGSliderRow` (Settings/SGModPage.h), and put it on the page of the part of
    Spotify it changes in `App/Pages.m` or `App/ModSettings.x`.
 5. `make install`. Log lines are prefixed `[spotifyglass]`. A FLEX build serves the visible screen's
-   tree on the phone's port 8085, which `make trees` reaches over USB through iproxy; a three-finger
-   tap shares that tree as a text file.
+   tree on the phone's port 8085, which `make trees` reaches over USB through iproxy. In any build,
+   a three-finger tap shares the visible tree as a text file.
 
 A class Spotify has renamed shows up in the log as `class X not found, its hooks are inactive`;
 declare the classes a feature needs in `Headers/` only when a hook calls into them by type.

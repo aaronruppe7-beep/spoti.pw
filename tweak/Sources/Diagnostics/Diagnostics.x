@@ -234,25 +234,25 @@ static void startTreeServer(void) {
     %init;
     SGRequireClasses(@[@"_TtC21NowPlaying_ScrollImpl23NPVScrollViewController"]);
     SGLog(@"loaded, UIGlassEffect %@", NSClassFromString(@"UIGlassEffect") ? @"available" : @"missing");
+    %init(SGDebugDumpGesture);
+    [NSNotificationCenter.defaultCenter addObserverForName:UIWindowDidBecomeVisibleNotification
+                                                    object:nil
+                                                     queue:NSOperationQueue.mainQueue
+                                                usingBlock:^(NSNotification *note) {
+        if ([note.object isKindOfClass:UIWindow.class]) attachDumpGesture(note.object);
+    }];
+    [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidBecomeActiveNotification
+                                                    object:nil
+                                                     queue:NSOperationQueue.mainQueue
+                                                usingBlock:^(NSNotification *note) {
+        attachDumpGestureToVisibleWindows();
+    }];
+    dispatch_async(dispatch_get_main_queue(), ^{ attachDumpGestureToVisibleWindows(); });
     if (SGIsDebugBuild()) {
-        %init(SGDebugDumpGesture);
-        [NSNotificationCenter.defaultCenter addObserverForName:UIWindowDidBecomeVisibleNotification
-                                                        object:nil
-                                                         queue:NSOperationQueue.mainQueue
-                                                    usingBlock:^(NSNotification *note) {
-            if ([note.object isKindOfClass:UIWindow.class]) attachDumpGesture(note.object);
-        }];
-        [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidBecomeActiveNotification
-                                                        object:nil
-                                                         queue:NSOperationQueue.mainQueue
-                                                    usingBlock:^(NSNotification *note) {
-            attachDumpGestureToVisibleWindows();
-        }];
-        dispatch_async(dispatch_get_main_queue(), ^{ attachDumpGestureToVisibleWindows(); });
         [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidEnterBackgroundNotification object:nil queue:nil usingBlock:^(NSNotification *note) {
             SGDumpScreen(@"on background");
         }];
         startTreeServer();
-        SGLog(@"debug build: three-finger tap shares the visible screen's view tree; backgrounding logs it");
     }
+    SGLog(@"three-finger tap shares the visible screen's view tree");
 }
