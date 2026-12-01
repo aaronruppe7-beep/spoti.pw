@@ -8,6 +8,7 @@
 #import <unistd.h>
 
 static const uint16_t kTreePort = 8085;
+static char kDumpGestureKey;
 
 static NSString *hexColor(CGColorRef color) {
     CGFloat r = 0, g = 0, b = 0, a = 0;
@@ -96,6 +97,71 @@ void SGDumpScreen(NSString *reason) {
     SGLogLong([@"screen dump " stringByAppendingString:reason], SGScreenTree());
 }
 
+@interface SGDumpGestureTarget : NSObject <UIGestureRecognizerDelegate>
+@end
+
+@implementation SGDumpGestureTarget
+
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer
+        shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)otherGestureRecognizer {
+    return YES;
+}
+
+- (void)exportDump:(UITapGestureRecognizer *)tap {
+    if (tap.state != UIGestureRecognizerStateRecognized) return;
+    UIWindow *window = (UIWindow *)tap.view;
+    UIViewController *presenter = window.rootViewController;
+    while (presenter.presentedViewController) presenter = presenter.presentedViewController;
+    if (!presenter || !presenter.viewIfLoaded.window || [presenter isKindOfClass:UIActivityViewController.class]) {
+        SGLog(@"screen dump share: no available presenter");
+        return;
+    }
+
+    NSString *name = [NSString stringWithFormat:@"spotifyglass-screen-dump-%@.txt", NSUUID.UUID.UUIDString];
+    NSURL *url = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:name]];
+    NSError *error = nil;
+    NSData *data = [SGScreenTree() dataUsingEncoding:NSUTF8StringEncoding];
+    if (![data writeToURL:url options:NSDataWritingAtomic error:&error]) {
+        SGLog(@"screen dump share: could not write file: %@", error);
+        return;
+    }
+
+    UIActivityViewController *sheet = [[UIActivityViewController alloc] initWithActivityItems:@[url] applicationActivities:nil];
+    UIPopoverPresentationController *popover = sheet.popoverPresentationController;
+    popover.sourceView = presenter.view;
+    popover.sourceRect = CGRectMake(CGRectGetMidX(presenter.view.bounds), CGRectGetMidY(presenter.view.bounds), 1, 1);
+    popover.permittedArrowDirections = 0;
+    [presenter presentViewController:sheet animated:YES completion:nil];
+}
+
+@end
+
+static SGDumpGestureTarget *dumpGestureTarget(void) {
+    static SGDumpGestureTarget *target;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ target = [SGDumpGestureTarget new]; });
+    return target;
+}
+
+static void attachDumpGesture(UIWindow *window) {
+    if (!window || window.hidden || objc_getAssociatedObject(window, &kDumpGestureKey)) return;
+    UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:dumpGestureTarget()
+                                                                          action:@selector(exportDump:)];
+    tap.numberOfTouchesRequired = 3;
+    tap.cancelsTouchesInView = NO;
+    tap.delaysTouchesBegan = NO;
+    tap.delegate = dumpGestureTarget();
+    [window addGestureRecognizer:tap];
+    objc_setAssociatedObject(window, &kDumpGestureKey, tap, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
+static void attachDumpGestureToVisibleWindows(void) {
+    for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+        if (![scene isKindOfClass:UIWindowScene.class]) continue;
+        for (UIWindow *window in ((UIWindowScene *)scene).windows) attachDumpGesture(window);
+    }
+}
+
 // GET anything on 127.0.0.1:kTreePort answers with the current screen's tree as text/plain.
 static void sendAll(int client, NSData *data) {
     const uint8_t *p = data.bytes;
@@ -155,15 +221,38 @@ static void startTreeServer(void) {
 }
 %end
 
+%group SGDebugDumpGesture
+%hook UIWindow
+- (void)makeKeyAndVisible {
+    %orig;
+    attachDumpGesture(self);
+}
+%end
+%end
+
 %ctor {
     %init;
     SGRequireClasses(@[@"_TtC21NowPlaying_ScrollImpl23NPVScrollViewController"]);
     SGLog(@"loaded, UIGlassEffect %@", NSClassFromString(@"UIGlassEffect") ? @"available" : @"missing");
     if (SGIsDebugBuild()) {
+        %init(SGDebugDumpGesture);
+        [NSNotificationCenter.defaultCenter addObserverForName:UIWindowDidBecomeVisibleNotification
+                                                        object:nil
+                                                         queue:NSOperationQueue.mainQueue
+                                                    usingBlock:^(NSNotification *note) {
+            if ([note.object isKindOfClass:UIWindow.class]) attachDumpGesture(note.object);
+        }];
+        [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidBecomeActiveNotification
+                                                        object:nil
+                                                         queue:NSOperationQueue.mainQueue
+                                                    usingBlock:^(NSNotification *note) {
+            attachDumpGestureToVisibleWindows();
+        }];
+        dispatch_async(dispatch_get_main_queue(), ^{ attachDumpGestureToVisibleWindows(); });
         [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidEnterBackgroundNotification object:nil queue:nil usingBlock:^(NSNotification *note) {
             SGDumpScreen(@"on background");
         }];
         startTreeServer();
-        SGLog(@"debug build: backgrounding the app dumps the visible screen's view tree");
+        SGLog(@"debug build: three-finger tap shares the visible screen's view tree; backgrounding logs it");
     }
 }
